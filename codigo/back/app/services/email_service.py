@@ -18,8 +18,12 @@ from flask import current_app
 log = logging.getLogger(__name__)
 
 TIMEOUT = 10  # segundos; um servidor lento não pode travar o envio
-TENTATIVAS = 3  # caixas de teste, como o Mailtrap, limitam os e-mails por segundo
-ESPERA_ENTRE_TENTATIVAS = 2  # segundos
+# O Mailtrap conta o limite de envios em janelas de 10 segundos. Três esperas
+# de 5 s atravessam a janela; como a entrega roda em segundo plano, a espera
+# não atrasa a resposta da requisição.
+TENTATIVAS = 4
+ESPERA_ENTRE_TENTATIVAS = 5  # segundos, quando o servidor não diz quanto esperar
+ESPERA_MAXIMA = 30  # segundos; ignora um Retry-After exagerado
 
 URL_API_MAILTRAP = "https://sandbox.api.mailtrap.io/api/send/{caixa}"
 LIMITE_DE_ENVIOS = 429  # status HTTP de "muitas requisições"
@@ -80,10 +84,16 @@ class EmailService:
             with urllib.request.urlopen(requisicao, timeout=TIMEOUT):
                 pass
 
-        def limitado(erro):
-            return isinstance(erro, urllib.error.HTTPError) and erro.code == LIMITE_DE_ENVIOS
+        def espera_se_limitado(erro):
+            if not isinstance(erro, urllib.error.HTTPError) or erro.code != LIMITE_DE_ENVIOS:
+                return None
+            # A API pode dizer quanto esperar no header Retry-After (em segundos).
+            try:
+                return min(float(erro.headers.get("Retry-After")), ESPERA_MAXIMA)
+            except (TypeError, ValueError):
+                return ESPERA_ENTRE_TENTATIVAS
 
-        self._com_tentativas(postar, limitado)
+        self._com_tentativas(postar, espera_se_limitado)
 
     def _entregar_por_smtp(self, cfg, destinatario, assunto, corpo, html, imagens):
         msg = EmailMessage()
@@ -107,17 +117,22 @@ class EmailService:
                     smtp.login(cfg["MAIL_USER"], cfg["MAIL_PASSWORD"])
                 smtp.send_message(msg)
 
-        def limitado(erro):
-            return isinstance(erro, smtplib.SMTPDataError)
+        def espera_se_limitado(erro):
+            return ESPERA_ENTRE_TENTATIVAS if isinstance(erro, smtplib.SMTPDataError) else None
 
-        self._com_tentativas(conectar_e_enviar, limitado)
+        self._com_tentativas(conectar_e_enviar, espera_se_limitado)
 
-    def _com_tentativas(self, entregar, limitado):
-        """Repete a entrega quando o servidor recusa por excesso de envios."""
+    def _com_tentativas(self, entregar, espera_se_limitado):
+        """Repete a entrega quando o servidor recusa por excesso de envios.
+
+        ``espera_se_limitado(erro)`` devolve quantos segundos esperar antes da
+        próxima tentativa, ou ``None`` quando o erro não é de limite.
+        """
         for tentativa in range(1, TENTATIVAS + 1):
             try:
                 return entregar()
             except Exception as erro:
-                if not limitado(erro) or tentativa == TENTATIVAS:
+                espera = espera_se_limitado(erro)
+                if espera is None or tentativa == TENTATIVAS:
                     raise
-                time.sleep(ESPERA_ENTRE_TENTATIVAS)
+                time.sleep(espera)

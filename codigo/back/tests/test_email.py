@@ -162,7 +162,7 @@ def test_desiste_depois_de_varias_recusas_sem_desfazer_o_envio(client, entrar):
         resp = client.post("/api/transacoes", json=envio, headers=cabecalho)
 
     assert resp.status_code == 201
-    assert conexao.send_message.call_count == 6  # 3 tentativas para cada e-mail
+    assert conexao.send_message.call_count == 8  # 4 tentativas para cada e-mail
     assert client.get(f"/api/alunos/{envio['alunoId']}").get_json()["saldo"] == 100
 
 
@@ -199,8 +199,10 @@ def _requisicoes(urlopen):
     return [(c.args[0], json.loads(c.args[0].data)) for c in urlopen.call_args_list]
 
 
-def _limite_da_api():
-    return urllib.error.HTTPError("https://api", 429, "Too Many Requests", {}, io.BytesIO())
+def _limite_da_api(cabecalhos=None):
+    return urllib.error.HTTPError(
+        "https://api", 429, "Too Many Requests", cabecalhos or {}, io.BytesIO()
+    )
 
 
 def test_com_token_da_api_envia_por_http_e_nao_por_smtp(client, entrar):
@@ -239,7 +241,36 @@ def test_api_tenta_de_novo_quando_limita_os_envios(client, entrar):
 
     assert resp.status_code == 201
     assert urlopen.call_count == 3
-    espera.assert_called_once()
+    espera.assert_called_once_with(5)
+
+
+def test_api_espera_atravessar_a_janela_de_limite_antes_de_desistir(client, entrar):
+    envio, cabecalho = _envio(client, entrar)
+    _configurar_api(client)
+
+    with mock.patch("urllib.request.urlopen") as urlopen, mock.patch("time.sleep") as espera:
+        urlopen.side_effect = [mock.MagicMock()] + [_limite_da_api()] * 3 + [mock.MagicMock()]
+        resp = client.post("/api/transacoes", json=envio, headers=cabecalho)
+
+    assert resp.status_code == 201
+    assert urlopen.call_count == 5  # o segundo e-mail saiu na quarta tentativa
+    # O Mailtrap conta o limite em janelas de 10 s: as esperas somadas passam disso.
+    assert sum(c.args[0] for c in espera.call_args_list) > 10
+
+
+def test_api_respeita_o_retry_after(client, entrar):
+    envio, cabecalho = _envio(client, entrar)
+    _configurar_api(client)
+
+    with mock.patch("urllib.request.urlopen") as urlopen, mock.patch("time.sleep") as espera:
+        urlopen.side_effect = [
+            mock.MagicMock(),
+            _limite_da_api({"Retry-After": "8"}),
+            mock.MagicMock(),
+        ]
+        client.post("/api/transacoes", json=envio, headers=cabecalho)
+
+    espera.assert_called_once_with(8)
 
 
 def test_falha_na_api_nao_desfaz_o_envio_nem_repete(client, entrar):
