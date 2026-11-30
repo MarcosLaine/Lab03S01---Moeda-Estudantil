@@ -1,4 +1,5 @@
 import base64
+import json
 import re
 from unittest import mock
 
@@ -186,6 +187,25 @@ def test_email_da_troca_traz_o_qrcode_do_cupom(client, cenario, destinatario):
     assert len(imagens) == 1
     assert imagens[0]["Content-ID"] == "<qrcode>"
     assert imagens[0].get_content() == qrcode_png(troca["codigo"])
+
+
+def test_api_de_email_embute_o_qrcode_no_html(client, cenario):
+    client.application.config.update(MAILTRAP_API_TOKEN="token-teste", MAILTRAP_INBOX_ID="123")
+
+    with mock.patch("urllib.request.urlopen") as urlopen:
+        troca = _trocar(client, cenario["aluno"], cenario["livro"]).get_json()
+
+    corpos = {json.loads(c.args[0].data)["to"][0]["email"]: json.loads(c.args[0].data)
+              for c in urlopen.call_args_list}
+    assert corpos.keys() == {"ana@gmail.com", "contato@livraria.com"}
+    for corpo in corpos.values():
+        assert 'src="cid:qrcode"' in corpo["html"]
+        assert f"Código do cupom: {troca['codigo']}" in corpo["text"]
+        [anexo] = corpo["attachments"]
+        assert anexo["disposition"] == "inline"
+        assert anexo["content_id"] == "qrcode"
+        assert anexo["type"] == "image/png"
+        assert base64.b64decode(anexo["content"]) == qrcode_png(troca["codigo"])
 
 
 def test_html_do_email_escapa_os_dados_da_vantagem(client, cenario):

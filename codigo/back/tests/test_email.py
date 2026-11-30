@@ -1,5 +1,8 @@
+import io
+import json
 import smtplib
 import threading
+import urllib.error
 from unittest import mock
 
 from sqlalchemy import event
@@ -185,3 +188,68 @@ def test_fora_dos_testes_a_requisicao_nao_espera_o_email(client, entrar):
         liberar.set()
         assert entregues.acquire(timeout=5)
         assert entregues.acquire(timeout=5)
+
+
+def _configurar_api(client):
+    client.application.config.update(MAILTRAP_API_TOKEN="token-teste", MAILTRAP_INBOX_ID="123")
+
+
+def _requisicoes(urlopen):
+    """As requisições feitas à API, como (requisição, corpo JSON)."""
+    return [(c.args[0], json.loads(c.args[0].data)) for c in urlopen.call_args_list]
+
+
+def _limite_da_api():
+    return urllib.error.HTTPError("https://api", 429, "Too Many Requests", {}, io.BytesIO())
+
+
+def test_com_token_da_api_envia_por_http_e_nao_por_smtp(client, entrar):
+    envio, cabecalho = _envio(client, entrar)
+    _configurar_smtp(client)
+    _configurar_api(client)
+
+    with mock.patch("urllib.request.urlopen") as urlopen, mock.patch("smtplib.SMTP") as smtp:
+        resp = client.post("/api/transacoes", json=envio, headers=cabecalho)
+
+    assert resp.status_code == 201
+    smtp.assert_not_called()
+    requisicoes = _requisicoes(urlopen)
+    assert [corpo["to"] for _, corpo in requisicoes] == [
+        [{"email": "carla@puc.br"}],
+        [{"email": "ana@gmail.com"}],
+    ]
+
+    requisicao, corpo = requisicoes[1]
+    assert requisicao.full_url == "https://sandbox.api.mailtrap.io/api/send/123"
+    assert requisicao.get_method() == "POST"
+    assert requisicao.get_header("Api-token") == "token-teste"
+    assert corpo["subject"] == "Você recebeu moedas!"
+    assert "Professor: Carla" in corpo["text"]
+    assert "html" not in corpo
+    assert urlopen.call_args.kwargs["timeout"] == 10
+
+
+def test_api_tenta_de_novo_quando_limita_os_envios(client, entrar):
+    envio, cabecalho = _envio(client, entrar)
+    _configurar_api(client)
+
+    with mock.patch("urllib.request.urlopen") as urlopen, mock.patch("time.sleep") as espera:
+        urlopen.side_effect = [mock.MagicMock(), _limite_da_api(), mock.MagicMock()]
+        resp = client.post("/api/transacoes", json=envio, headers=cabecalho)
+
+    assert resp.status_code == 201
+    assert urlopen.call_count == 3
+    espera.assert_called_once()
+
+
+def test_falha_na_api_nao_desfaz_o_envio_nem_repete(client, entrar):
+    envio, cabecalho = _envio(client, entrar)
+    _configurar_api(client)
+    recusa = urllib.error.HTTPError("https://api", 401, "Unauthorized", {}, io.BytesIO())
+
+    with mock.patch("urllib.request.urlopen", side_effect=recusa) as urlopen:
+        resp = client.post("/api/transacoes", json=envio, headers=cabecalho)
+
+    assert resp.status_code == 201
+    assert urlopen.call_count == 2  # uma tentativa para cada e-mail
+    assert client.get(f"/api/alunos/{envio['alunoId']}").get_json()["saldo"] == 100
