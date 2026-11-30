@@ -368,7 +368,16 @@ td.texto-longo {
   border-radius: 6px;
 }
 
+.cupom img {
+  justify-self: center;
+  width: 200px;
+  height: 200px;
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+
 .cupom strong {
+  justify-self: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 1.5rem;
   letter-spacing: 0.08em;

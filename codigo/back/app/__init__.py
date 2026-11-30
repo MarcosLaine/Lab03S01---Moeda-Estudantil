@@ -42,8 +42,11 @@ def create_app():
     # Chave que assina os tokens de login. Em produção defina SECRET_KEY no .env.
     app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or "dev-moeda-estudantil-troque-esta-chave"
 
-    # Servidor de e-mail. As credenciais vêm do ambiente (.env fora do git);
-    # sem MAIL_HOST os e-mails são apenas registrados no log.
+    # E-mail. As credenciais vêm do ambiente (.env fora do git). Com o token da
+    # API do Mailtrap os e-mails vão por HTTP (produção, sem SMTP); senão vão
+    # pelo servidor SMTP de MAIL_HOST; sem nenhum dos dois, só ficam no log.
+    app.config["MAILTRAP_API_TOKEN"] = os.environ.get("MAILTRAP_API_TOKEN", "")
+    app.config["MAILTRAP_INBOX_ID"] = os.environ.get("MAILTRAP_INBOX_ID", "")
     app.config["MAIL_HOST"] = os.environ.get("MAIL_HOST", "")
     app.config["MAIL_PORT"] = int(os.environ.get("MAIL_PORT", "587"))
     app.config["MAIL_USER"] = os.environ.get("MAIL_USER", "")
@@ -79,6 +82,13 @@ def create_app():
     app.register_blueprint(transacao_bp)
     app.register_blueprint(troca_bp)
     app.register_blueprint(vantagem_bp)
+
+    # Usada pelo health check do Railway: o deploy só recebe tráfego depois
+    # que a app subiu e o banco respondeu.
+    @app.get("/api/saude")
+    def saude():
+        db.session.execute(db.text("SELECT 1"))
+        return jsonify({"status": "ok"})
 
     # Fotos das vantagens: ficam fora do git e são servidas em /uploads/<nome>.
     @app.get("/uploads/<nome>")

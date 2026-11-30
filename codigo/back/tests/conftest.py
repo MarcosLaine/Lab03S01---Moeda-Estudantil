@@ -8,7 +8,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 # Fotos das vantagens em uma pasta temporária, fora do repositório.
 os.environ["UPLOAD_FOLDER"] = tempfile.mkdtemp(prefix="moedas-uploads-")
 # Sem servidor de e-mail, mesmo que exista um .env local configurado.
-for variavel in ("MAIL_HOST", "MAIL_USER", "MAIL_PASSWORD"):
+for variavel in ("MAIL_HOST", "MAIL_USER", "MAIL_PASSWORD", "MAILTRAP_API_TOKEN", "MAILTRAP_INBOX_ID"):
     os.environ[variavel] = ""
 
 from app import create_app  # noqa: E402
