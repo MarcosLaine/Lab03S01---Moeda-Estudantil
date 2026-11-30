@@ -54,9 +54,10 @@ export default function CatalogoVantagens({ usuario }) {
         {cupom && (
           <div className="cupom" role="status">
             <span>
-              Troca realizada! Apresente este código à {cupom.empresaNome} para
-              retirar "{cupom.vantagemNome}":
+              Troca realizada! Apresente este QR Code ou o código à {cupom.empresaNome}{" "}
+              para retirar "{cupom.vantagemNome}":
             </span>
+            <img src={cupom.qrCode} alt={`QR Code do cupom ${cupom.codigo}`} />
             <strong>{cupom.codigo}</strong>
             <small>O cupom também foi enviado para o seu e-mail.</small>
           </div>
