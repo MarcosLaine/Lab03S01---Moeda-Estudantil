@@ -1,0 +1,47 @@
+@startuml diagrama-de-implantacao
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam ArrowFontSize 11
+skinparam nodesep 60
+skinparam ranksep 70
+
+title Diagrama de Implantação - Sistema de Moeda Estudantil
+
+node "Computador ou celular do usuário" <<device>> as dispositivo {
+  node "Navegador web" <<execution environment>> as navegador {
+    artifact "SPA React\n(HTML, JS e CSS)" as spa
+  }
+}
+
+cloud "Railway" as railway {
+  node "Serviço front-end" <<container>> as servicoFront {
+    node "Caddy" <<web server>> as caddy {
+      artifact "dist/\n(build do Vite)" as dist
+    }
+  }
+
+  node "Serviço back-end" <<container>> as servicoBack {
+    node "Python 3.13" <<execution environment>> as python {
+      node "Gunicorn" <<WSGI server>> as gunicorn {
+        artifact "API Flask\n(run:app)" as api
+      }
+    }
+  }
+
+  node "Volume /data" <<persistent volume>> as volume {
+    database "moedas.db\n(SQLite)" as banco
+    artifact "uploads/\n(fotos das vantagens)" as uploads
+  }
+}
+
+cloud "Mailtrap" as mailtrap {
+  node "Email Sandbox API" <<service>> as apiEmail
+}
+
+navegador --> caddy : HTTPS\n(carrega a SPA)
+spa --> gunicorn : HTTPS + JSON\n(/api/* com token JWT\ne fotos em /uploads/*)
+api --> banco : SQLAlchemy\n(arquivo local)
+api --> uploads : leitura e gravação\nde arquivos
+api --> apiEmail : HTTPS + JSON\n(e-mails e QR Code do cupom)
+
+@enduml
