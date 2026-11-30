@@ -83,6 +83,13 @@ def create_app():
     app.register_blueprint(troca_bp)
     app.register_blueprint(vantagem_bp)
 
+    # Usada pelo health check do Railway: o deploy só recebe tráfego depois
+    # que a app subiu e o banco respondeu.
+    @app.get("/api/saude")
+    def saude():
+        db.session.execute(db.text("SELECT 1"))
+        return jsonify({"status": "ok"})
+
     # Fotos das vantagens: ficam fora do git e são servidas em /uploads/<nome>.
     @app.get("/uploads/<nome>")
     def obter_foto(nome):
