@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<body style="margin:0;padding:24px;background:#f4f5f7;font-family:Helvetica,Arial,sans-serif;color:#1f2933;">
+  <div style="max-width:480px;margin:0 auto;padding:24px;background:#ffffff;border-radius:8px;">
+    <p>Olá, {{ troca.vantagem.empresa.nome }}!</p>
+    <p>
+      Um aluno trocou moedas por uma das suas vantagens. Quando ele vier retirar
+      o benefício, confira se o QR Code ou o código apresentado é este:
+    </p>
+
+    <div style="text-align:center;margin:24px 0;">
+      <img src="cid:qrcode" alt="QR Code do cupom {{ troca.codigo }}" width="200" height="200">
+      <p style="margin:8px 0 0;font-size:13px;color:#52606d;">Código do cupom</p>
+      <p style="margin:4px 0 0;font-family:Menlo,Consolas,monospace;font-size:28px;font-weight:bold;letter-spacing:2px;">
+        {{ troca.codigo }}
+      </p>
+    </div>
+
+    <p style="margin:4px 0;">Aluno: {{ troca.aluno.nome }}</p>
+    <p style="margin:4px 0;">Vantagem: {{ troca.vantagem.nome }}</p>
+    <p style="margin:4px 0;">Valor: {{ troca.valor }} moeda(s)</p>
+
+    <p style="color:#52606d;">Sistema de Moeda Estudantil</p>
+  </div>
+</body>
+</html>

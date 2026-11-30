@@ -14,7 +14,12 @@ ESPERA_ENTRE_TENTATIVAS = 2  # segundos
 
 
 class EmailService:
-    def enviar(self, destinatario, assunto, corpo):
+    def enviar(self, destinatario, assunto, corpo, html=None, imagens=None):
+        """``corpo`` é o texto puro; ``html`` é a versão alternativa opcional.
+
+        ``imagens`` ({nome: bytes PNG}) vão embutidas no HTML, que as referencia
+        como ``cid:<nome>``. Leitores sem HTML mostram só o texto.
+        """
         cfg = current_app.config
         if not cfg["MAIL_HOST"]:
             log.warning("MAIL_HOST não configurado; e-mail para %s não enviado", destinatario)
@@ -26,6 +31,13 @@ class EmailService:
             msg["To"] = destinatario
             msg["Subject"] = assunto
             msg.set_content(corpo)
+            if html:
+                msg.add_alternative(html, subtype="html")
+                parte_html = msg.get_payload()[1]
+                for nome, png in (imagens or {}).items():
+                    parte_html.add_related(
+                        png, "image", "png", cid=f"<{nome}>", filename=f"{nome}.png"
+                    )
             self._entregar(cfg, msg)
             return True
         except Exception:
