@@ -15,16 +15,16 @@ CAMPOS_PROFESSOR = ["nome", "email", "cpf", "departamento", "instituicaoId"]
 
 class ProfessorService:
     def __init__(self, professores=None, usuarios=None, instituicoes=None, transacoes=None):
-        self.professor = professores or ProfessorRepository()
+        self.professores = professores or ProfessorRepository()
         self.usuarios = usuarios or UsuarioRepository()
         self.instituicoes = instituicoes or InstituicaoRepository()
         self.transacoes = transacoes or TransacaoRepository()
 
     def listar(self):
-        return self.professor.listar()
+        return self.professores.listar()
 
     def buscar(self, professor_id):
-        professor = self.professor.buscar_por_id(professor_id)
+        professor = self.professores.buscar_por_id(professor_id)
         if professor is None:
             raise NaoEncontrado("Professor não encontrado")
         return professor
@@ -82,7 +82,7 @@ class ProfessorService:
             raise Conflito("Não é possível remover um professor que já enviou moedas.")
 
         try:
-            self.professor.remover(professor)
+            self.professores.remover(professor)
         except ErroIntegridade:
             raise Conflito(
                 "Não foi possível remover o professor. "
@@ -121,11 +121,11 @@ class ProfessorService:
         # O e-mail é o login, então não pode se repetir em nenhum perfil.
         if self.usuarios.login_em_uso(email, professor_id):
             raise Conflito("E-mail já cadastrado")
-        if self.professor.cpf_em_uso(cpf, professor_id):
+        if self.professores.cpf_em_uso(cpf, professor_id):
             raise Conflito("CPF já cadastrado")
 
     def _salvar(self, professor):
         try:
-            return self.professor.salvar(professor)
+            return self.professores.salvar(professor)
         except ErroIntegridade:
             raise Conflito("E-mail ou CPF já cadastrado")
