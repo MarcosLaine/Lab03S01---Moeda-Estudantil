@@ -320,7 +320,7 @@ Acesse `http://localhost:5173` no navegador.
 
 ## ☁️ Implantação na Nuvem (Railway)
 
-A aplicação roda no [Railway](https://railway.com) em dois serviços do mesmo projeto, criados a partir deste repositório. A arquitetura está no [diagrama de implantação](docs/diagrama_de_implantacao.png).
+A aplicação roda no [Railway](https://railway.com) em dois serviços do mesmo projeto, criados a partir deste repositório. A arquitetura está no [diagrama de implantação](docs/diagrama_de_implantacao.png). [URL] : (front-production-931d44d7.up.railway.app)
 
 - **Back-end:** Flask servido pelo Gunicorn. O banco SQLite e as fotos das vantagens ficam em um volume montado em `/data`, que sobrevive a deploys e reinícios.
 - **Front-end:** o build estático do Vite (`dist/`), servido pelo Caddy.
