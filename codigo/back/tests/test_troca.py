@@ -1,3 +1,4 @@
+import base64
 import re
 from unittest import mock
 
@@ -6,6 +7,7 @@ from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 
 from app.models.transacao import TrocaVantagem
+from app.services.qrcode_service import qrcode_png
 
 PROFESSOR = {
     "nome": "Carla", "email": "carla@puc.br", "cpf": "11111111111",
@@ -49,6 +51,21 @@ def _vantagem(client, cabecalho, nome, custo):
 
 def _trocar(client, cabecalho, vantagem):
     return client.post("/api/trocas", json={"vantagemId": vantagem["id"]}, headers=cabecalho)
+
+
+def _emails_da_troca(client, cabecalho, vantagem):
+    """Faz a troca com um servidor SMTP falso e devolve a troca e os e-mails por destinatário."""
+    client.application.config.update(MAIL_HOST="smtp.teste", MAIL_USER="", MAIL_USE_TLS=False)
+
+    with mock.patch("smtplib.SMTP") as smtp:
+        troca = _trocar(client, cabecalho, vantagem).get_json()
+
+    conexao = smtp.return_value.__enter__.return_value
+    return troca, {c.args[0]["To"]: c.args[0] for c in conexao.send_message.call_args_list}
+
+
+def _texto(mensagem):
+    return mensagem.get_body(preferencelist=("plain",)).get_content()
 
 
 def _saldo(client, cabecalho):
@@ -142,24 +159,58 @@ def test_troca_exige_login_de_aluno(client, cenario):
 
 
 def test_aluno_e_empresa_recebem_o_mesmo_codigo_por_email(client, cenario):
-    client.application.config.update(MAIL_HOST="smtp.teste", MAIL_USER="", MAIL_USE_TLS=False)
-
-    with mock.patch("smtplib.SMTP") as smtp:
-        troca = _trocar(client, cenario["aluno"], cenario["livro"]).get_json()
-
-    conexao = smtp.return_value.__enter__.return_value
-    mensagens = {c.args[0]["To"]: c.args[0] for c in conexao.send_message.call_args_list}
+    troca, mensagens = _emails_da_troca(client, cenario["aluno"], cenario["livro"])
     assert mensagens.keys() == {"ana@gmail.com", "contato@livraria.com"}
 
     cupom = mensagens["ana@gmail.com"]
     assert cupom["Subject"] == "Seu cupom: Livro"
-    assert f"Código do cupom: {troca['codigo']}" in cupom.get_content()
-    assert "saldo atual é de 200" in cupom.get_content()
+    assert f"Código do cupom: {troca['codigo']}" in _texto(cupom)
+    assert "saldo atual é de 200" in _texto(cupom)
 
     conferencia = mensagens["contato@livraria.com"]
     assert conferencia["Subject"] == "Nova troca de vantagem"
-    assert f"Código do cupom: {troca['codigo']}" in conferencia.get_content()
-    assert "Aluno: Ana" in conferencia.get_content()
+    assert f"Código do cupom: {troca['codigo']}" in _texto(conferencia)
+    assert "Aluno: Ana" in _texto(conferencia)
+
+
+@pytest.mark.parametrize("destinatario", ["ana@gmail.com", "contato@livraria.com"])
+def test_email_da_troca_traz_o_qrcode_do_cupom(client, cenario, destinatario):
+    troca, mensagens = _emails_da_troca(client, cenario["aluno"], cenario["livro"])
+    mensagem = mensagens[destinatario]
+
+    html = mensagem.get_body(preferencelist=("html",)).get_content()
+    assert 'src="cid:qrcode"' in html
+    assert troca["codigo"] in html
+
+    imagens = [parte for parte in mensagem.walk() if parte.get_content_type() == "image/png"]
+    assert len(imagens) == 1
+    assert imagens[0]["Content-ID"] == "<qrcode>"
+    assert imagens[0].get_content() == qrcode_png(troca["codigo"])
+
+
+def test_html_do_email_escapa_os_dados_da_vantagem(client, cenario):
+    vantagem = _vantagem(client, cenario["empresa"], "<b>Kit</b>", 10)
+
+    _, mensagens = _emails_da_troca(client, cenario["aluno"], vantagem)
+
+    html = mensagens["ana@gmail.com"].get_body(preferencelist=("html",)).get_content()
+    assert "&lt;b&gt;Kit&lt;/b&gt;" in html
+    assert "<b>Kit</b>" not in html
+
+
+def test_resposta_da_troca_traz_o_qrcode_para_a_tela(client, cenario):
+    troca = _trocar(client, cenario["aluno"], cenario["livro"]).get_json()
+
+    prefixo, dados = troca["qrCode"].split(",", 1)
+    assert prefixo == "data:image/png;base64"
+    assert base64.b64decode(dados) == qrcode_png(troca["codigo"])
+
+
+def test_qrcodes_de_cupons_diferentes_sao_diferentes(client, cenario):
+    primeira = _trocar(client, cenario["aluno"], cenario["livro"]).get_json()
+    segunda = _trocar(client, cenario["aluno"], cenario["livro"]).get_json()
+
+    assert primeira["qrCode"] != segunda["qrCode"]
 
 
 def test_saldo_insuficiente_nao_envia_email(client, cenario):
